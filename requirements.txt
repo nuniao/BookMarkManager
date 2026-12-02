@@ -1,0 +1,4 @@
+# 书签管理器 依赖
+# 说明：本项目在工作区 ./libs 内已内置 PyQt6（离线可用），
+#      如需在别的环境部署，执行：pip install -r requirements.txt
+PyQt6>=6.7
