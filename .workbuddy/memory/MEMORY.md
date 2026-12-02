@@ -62,6 +62,18 @@ python tools\check_fixes.py           :: 数据安全专项回归（45 项，全
   - 打包用 venv：`E:/workbuddy/.workbuddy/binaries/python/envs/default/Scripts/python.exe`
     （PyInstaller 6.22.3；其 `pyvenv.cfg` 的 `home` 曾残留 C 盘旧路径导致 PyInstaller 秒失败，已修为 E 盘路径）
 - **打包前置检查**：先跑 `Scripts/python.exe -V` 与 `-m PyInstaller --version` 确认 venv 可用；
-  再手动 `rm -rf dist/书签管理器`（PyInstaller COLLECT 清理旧目录会被沙箱拦截，导致产物未覆盖）。
-- 版本号改动需同步 4 处：`main.py:44 APP_VERSION`、`assets/version_info.txt`（filevers/prodvers/FileVersion/ProductVersion/Comments）、`tools/make_release.py` 两个 zip 名。
-- 当前发布版本：v1.1.0 Build 20261202。
+  旧 `dist/书签管理器` 不要 `rm -rf`（沙箱会拦截批量删除，提示 SAFE_DELETE_BULK_CONFIRM_REQUIRED），
+  改为 `mv` 到 `.trash_YYYYMMDD/` 再构建。
+- 版本号改动需同步 4 处：`main.py:47 APP_VERSION`、`assets/version_info.txt`（filevers/prodvers/FileVersion/ProductVersion/Comments）、`tools/make_release.py` 两个 zip 名。
+  新增 `tools/check_version.py` 一键校验这 4 处是否一致（`--tag` 会打印该打的标签名）。
+- 当前发布版本：v1.1.1 Build 20261202。
+
+## Git / 发布约定（2026-12-02 建立）
+- 本地仓库已 `git init -b main`，已提交首个版本并打注释标签 `v1.1.1`。
+- **每次发布必须打标签并推送**：`git tag -a vX.Y.Z -m "书签管理器 x.y.z Build YYYYMMDD"` +
+  `git push origin main` + `git push origin vX.Y.Z`。标签 = `v` + APP_VERSION 前三段。
+- 完整步骤见 `docs/发布流程.md`；仓库托管在 GitHub（账号 `nuniao`）。
+- `.gitignore` 排除 `libs/`（215MB 内置 PyQt6）、`dist*/`、`build*/`、`release/`、`backups/`、`*.log`、临时截图；
+  `.workbuddy/memory/` 入库（项目记忆随代码走）。
+- GitHub 连接器是**安装令牌**，无建仓权限（`403 Resource not accessible by integration`），
+  建仓/推送需本地凭据（PAT 或 GCM 登录）。
