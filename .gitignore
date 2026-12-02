@@ -17,6 +17,9 @@ _st*.txt
 _shot*.png
 _fix_*.png
 
+# ---- 仅本地留存的文档（不随仓库发布）----
+/更新日志.md
+
 # ---- Python ----
 __pycache__/
 *.py[cod]

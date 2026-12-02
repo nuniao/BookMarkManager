@@ -1,14 +1,16 @@
-"""版本一致性自检：发布前确认 4 处版本字符串完全对得上。
+"""版本一致性自检：发布前确认 5 处对得上。
 
 用法：
     python tools/check_version.py          # 校验，全部一致时退出码 0
     python tools/check_version.py --tag    # 额外打印应打的 git tag 名
+    python tools/check_version.py --notes  # 打印当前版本的更新日志段落
 
 检查项：
   1. main.py 的 APP_VERSION
   2. assets/version_info.txt 的 filevers / prodvers
   3. assets/version_info.txt 的 FileVersion / ProductVersion / Comments
   4. tools/make_release.py 里两个 zip 文件名
+  5. 更新日志.md 有当前版本的段落且日期与 Build 一致（仅本地留存，缺失只提醒）
 """
 
 from __future__ import annotations
@@ -31,6 +33,17 @@ def check(label: str, ok: bool, detail: str = "") -> None:
     else:
         print(f"  [FAIL] {label}" + (f" — {detail}" if detail else ""))
         fails.append(label)
+
+
+def section_body(text: str, heading: str) -> str:
+    """取出更新日志中某个 `## ` 标题下的正文（到下一个 `## ` 为止）。"""
+    start = text.find(heading)
+    if start < 0:
+        return ""
+    rest = text[start + len(heading):]
+    end = rest.find("\n## ")
+    body = rest if end < 0 else rest[:end]
+    return body.strip().strip("-").strip()
 
 
 def main() -> int:
@@ -68,6 +81,29 @@ def main() -> int:
         want = f"书签管理器_{tag}_Build{build}_{kind}.zip"
         check(f"make_release {kind}文件名", want in names, f"期望 {want}")
 
+    # ---- 5. 更新日志（本地文档，不入库）----
+    # 该文件按需求只留在本机、不随仓库发布，所以缺失时只提醒、不判失败，
+    # 否则别人 clone 下来跑这个脚本会永远 FAIL。
+    changelog_path = ROOT / "更新日志.md"
+    changelog = ""
+    if changelog_path.exists():
+        changelog = changelog_path.read_text(encoding="utf-8")
+    want_date = f"{build[:4]}-{build[4:6]}-{build[6:]}"
+    heading = f"## [{major}.{minor}.{patch}] - {want_date}"
+    if not changelog:
+        print(f"  [提醒] 未找到 {changelog_path.name}（该文件不入库）；"
+              f"本次发布应补上 {tag} 的段落")
+    else:
+        check("更新日志 有当前版本段落", heading in changelog, f"期望标题 “{heading}”")
+        body = section_body(changelog, heading)
+        check("更新日志 该版本段落有内容", bool(re.search(r"^[-*] ", body, re.M)),
+              "段落里至少要有一条 - 条目")
+        # [未发布] 段应当在下个版本发布时清空并并入版本段落
+        pending = section_body(changelog, "## [未发布]")
+        if pending:
+            print(f"  [提示] 更新日志的 [未发布] 段还有内容（{len(pending.splitlines())} 行），"
+                  f"若本次要发布，记得并入 {tag} 段落并清空")
+
     print()
     if fails:
         print(f"结果：PASS {checked - len(fails)} / FAIL {len(fails)}")
@@ -75,6 +111,11 @@ def main() -> int:
     print(f"结果：PASS {checked} / FAIL 0")
     if "--tag" in sys.argv[1:]:
         print(f"应打标签：{tag}")
+    if "--notes" in sys.argv[1:]:
+        body = section_body(changelog, heading)
+        print("\n=== 更新日志：当前版本段落 ===\n")
+        print(body or "（没有找到该版本段落）")
+        print("\n=== 结束 ===\n")
     print(f"提示：发布前执行 git tag -a {tag} -m \"书签管理器 {app_version}\" 并推送")
     return 0
 
