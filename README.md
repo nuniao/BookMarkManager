@@ -2,6 +2,35 @@
 
 跨浏览器书签导入 / 导出 / 编辑 / 校验工具（Python + PyQt6，Windows 桌面）。
 
+## 界面预览
+
+主界面（浅色）：左侧是识别到的书签源，中间是书签树，右侧改单条书签，底部是分级日志。
+
+<p align="center">
+  <img src="docs/screenshots/main-light.png" width="880" alt="主界面 · 浅色主题">
+</p>
+
+暗色主题：
+
+<p align="center">
+  <img src="docs/screenshots/main-dark.png" width="880" alt="主界面 · 暗色主题">
+</p>
+
+最小窗口（1200×880）下自动收起顶部统计卡，左栏与书签树都不会被裁切：
+
+<p align="center">
+  <img src="docs/screenshots/main-compact.png" width="760" alt="主界面 · 最小窗口">
+</p>
+
+跨浏览器全局搜索（<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>），一次查遍所有已载入的书签源：
+
+<p align="center">
+  <img src="docs/screenshots/global-search.png" width="880" alt="全局书签搜索">
+</p>
+
+> 以上截图均由 `python main.py --demo --shot=...` 生成：界面里的浏览器与书签**全部是合成示例**
+> （公开站点首页），程序在该模式下不枚举注册表、不打开任何书签文件，因此可以放心公开。
+
 ## 快速开始
 
 双击 `run.bat`，或：
@@ -22,6 +51,7 @@ python main.py
 | `--theme=dark` / `--theme=light` | 指定初始主题 |
 | `--selftest[=报告路径]` | 不开界面跑功能自检（打包版验证用） |
 | `--shot=预览.png [--size=WxH]` | 自截图后退出（自检用） |
+| `--demo` | 用**合成示例数据**启动，不读取任何真实书签（截图 / 演示用） |
 
 ## 打包成 exe
 
@@ -76,6 +106,11 @@ dist\书签管理器\书签管理器.exe --selftest=%CD%\_selftest.txt
 | 加密诊断工具 | `tools/diagnose_secure.py` | 读不出来的内核，跑一下就能拿到诊断报告 |
 | HTML 导入 / 导出 | `core/html_io.py` | Netscape 格式，兼容 Chrome/Edge/Firefox；导入时可勾选部分条目或整文件夹 |
 | 跨浏览器导入 | `main.py` | 覆盖导入（默认）与追加导入（同名文件夹合并） |
+| 导入前差异预览 | `main.py` | 二次确认页列出「新增 / 已存在 / 将被移除」条数与样例，先看清再写盘 |
+| 失效书签归档 | `main.py` | 校验出的失效链接可一键归档到「失效归档」文件夹、导出 TSV 清单、单独重校验 |
+| 备份快照对比 | `main.py` `ui/dialogs.py` | 任选两份 `backups/` 快照，按网址算出新增 / 删除 / 未变 |
+| 跨浏览器全局搜索 | `main.py` `ui/dialogs.py` | `Ctrl+Shift+F` 搜遍所有已载入书签源的名称与网址，可按文件夹、时间范围过滤 |
+| 加密书签导出引导 | `main.py` | 加密内核（QQ/搜狗/360）不可写时，引导用浏览器自带「导出收藏夹」走 HTML 导入 |
 | 二次确认 + 自动备份 / 恢复 | `main.py` `ui/dialogs.py` | 危险操作需手打关键词；每次写入前自动备份，`backups/` 里可一键恢复 |
 | 清空目标书签 | `main.py` | 二次确认 + 自动备份 |
 | 书签编辑 | `main.py` | 增 / 改 / 删、移动到其他文件夹、右键菜单、双击打开 |
@@ -107,10 +142,14 @@ set PYTHONPATH=%CD%\libs
 python tools\check_core.py      :: 扫描 + HTML 往返 + 选择性导入
 python tools\check_write.py     :: 读取/导出/覆盖/追加/备份恢复（只操作副本）
 python tools\check_secure.py    :: 7 种加密形态的解密与写回往返
-python tools\check_gui.py       :: 界面级集成测试（离屏跑真实流程，25 项断言）
+python tools\check_features.py  :: 5 项新功能专项（差异预览 / 失效归档 / 快照对比 / 全局搜索 / 导出引导）
+python tools\check_fixes.py     :: 数据安全专项回归（69 项，全部使用合成数据）
+python tools\check_gui.py       :: 界面级集成测试（离屏跑真实流程，33 项断言）
+python tools\check_version.py   :: 核对版本号是否在 4 处一致（--tag 打印该打的标签）
 python tools\diagnose_secure.py "<书签文件路径>"   :: 加密诊断
 python tools\make_icon.py       :: 重新生成 assets\app.ico
 python tools\make_controls.py   :: 重新生成单选/复选控件图形
+python tools\make_shots.py      :: 生成 README 截图（--demo 合成数据，不碰真实书签）
 python tools\make_release.py    :: 把打包产物压成分发 zip
 ```
 
@@ -147,13 +186,13 @@ assets/app.ico          程序图标（exe 用）
 assets/icon_*.png       标题栏图标
 assets/controls/        单选 / 复选控件图形（24 个 SVG，浅色/暗色 × 状态）
 assets/version_info.txt exe 版本信息资源
+docs/                   发布流程、代码分析报告与 README 截图（screenshots/）
 libs/                   内置 PyQt6（离线可用）
 dist/                   打包产物：目录版
 dist_onefile/           打包产物：单文件版
 build_exe.bat           一键打包（目录版）
 build_exe.spec          目录版 PyInstaller 配置
 build_onefile.spec      单文件版 PyInstaller 配置
-preview/                界面预览图
 backups/                自动备份（运行时生成）
 ```
 
@@ -161,4 +200,6 @@ backups/                自动备份（运行时生成）
 
 * 任何写入（导入 / 清空 / 编辑保存 / 从备份恢复）都会**先自动备份**目标文件到 `backups/`。
 * 加密内核解密结果必须通过"是否为合法书签 JSON"校验才会被采用，解不出来就只提示、不动文件。
-* 自检脚本 `check_write.py` / `check_gui.py` 全程只操作**合成副本**，不修改真实浏览器数据。
+* `--demo` 模式（README 截图与演示）只用**合成示例数据**：不枚举注册表、不打开任何书签文件。
+* 自检脚本 `check_write.py` / `check_gui.py` / `check_fixes.py` 全程只操作**合成副本**，
+  不修改真实浏览器数据。

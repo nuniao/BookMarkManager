@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from html import escape as html_escape
 from pathlib import Path
+from types import SimpleNamespace
 
 from PyQt6.QtCore import QFileInfo, QPoint, QRectF, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import (
@@ -51,6 +52,24 @@ BACKUP_DIRNAME = "backups"
 # ==========================================================================
 # 小工具
 # ==========================================================================
+def ensure_cjk_font(app: QApplication) -> None:
+    """离屏截图（QT_QPA_PLATFORM=offscreen）下系统字体库可能为空，中文全是方框。
+
+    只在字体库为空时显式加载微软雅黑；正常桌面运行不受影响。
+    """
+    from PyQt6.QtGui import QFontDatabase
+
+    if QFontDatabase.families():
+        return
+    for candidate in ("C:/Windows/Fonts/msyh.ttc", "C:/Windows/Fonts/msyhbd.ttc",
+                      "C:/Windows/Fonts/simhei.ttf"):
+        if QFontDatabase.addApplicationFont(candidate) != -1:
+            families = QFontDatabase.applicationFontFamilies(0)
+            if families:
+                app.setFont(QFont(families[0], 9))
+            return
+
+
 def card(title: str = "", hint: str = "") -> tuple[QFrame, QVBoxLayout]:
     """创建一张卡片：返回 (卡片, 内容布局)。"""
     frame = QFrame()
@@ -249,6 +268,89 @@ def drive_label(path: Path) -> str:
     return "系统盘" if letter == system_drive else f"其他盘 ({letter})"
 
 
+# ==========================================================================
+# 演示数据（--demo）
+# --------------------------------------------------------------------------
+# 截图 / 文档用的合成数据：名称与网址全部是公开站点的首页示例，
+# **不读取任何真实浏览器文件**，因此产物可以安全地放进 README 或官网。
+# ==========================================================================
+#: 演示用站点池：(显示名, 网址)，均为公开站点首页，不含任何个人信息
+_DEMO_POOL: tuple[tuple[str, str], ...] = (
+    ("豆瓣", "https://www.douban.com/"),
+    ("微博", "https://weibo.com/"),
+    ("掘金", "https://juejin.cn/"),
+    ("V2EX", "https://www.v2ex.com/"),
+    ("CSDN", "https://www.csdn.net/"),
+    ("博客园", "https://www.cnblogs.com/"),
+    ("InfoQ", "https://www.infoq.cn/"),
+    ("36 氪", "https://36kr.com/"),
+    ("小红书", "https://www.xiaohongshu.com/"),
+    ("少数派", "https://sspai.com/"),
+    ("知乎", "https://www.zhihu.com/"),
+    ("SegmentFault", "https://segmentfault.com/"),
+)
+
+
+def _demo_site(name: str, url: str, days_ago: int = 3) -> Bookmark:
+    """演示书签：时间取“N 天前”，避免所有条目时间戳一模一样。"""
+    return Bookmark(name=name, url=url,
+                    date_added=int(time.time()) - days_ago * 86_400 - 3_600)
+
+
+def demo_tree() -> Bookmark:
+    """主演示树：5 个分类文件夹 + 1 条散放书签，共 17 条（全部公开站点）。"""
+    root = make_root("书签栏", source="demo")
+    stamp = int(time.time()) - 30 * 86_400
+    groups: tuple[tuple[str, tuple[tuple[str, str, int], ...]], ...] = (
+        ("开发", (
+            ("GitHub", "https://github.com/", 3),
+            ("MDN Web 文档", "https://developer.mozilla.org/zh-CN/", 5),
+            ("Python 3 文档", "https://docs.python.org/zh-cn/3/", 8),
+            ("Can I use", "https://caniuse.com/", 12),
+        )),
+        ("设计", (
+            ("Figma", "https://www.figma.com/", 2),
+            ("Coolors 配色", "https://coolors.co/", 9),
+            ("Google Fonts", "https://fonts.google.com/", 15),
+        )),
+        ("阅读", (
+            ("少数派", "https://sspai.com/", 1),
+            ("阮一峰的网络日志", "https://www.ruanyifeng.com/blog/", 6),
+            ("Hacker News", "https://news.ycombinator.com/", 11),
+        )),
+        ("常用", (
+            ("百度", "https://www.baidu.com/", 20),
+            ("哔哩哔哩", "https://www.bilibili.com/", 21),
+            ("知乎", "https://www.zhihu.com/", 22),
+        )),
+        ("其他书签", (
+            ("PyQt6 参考手册",
+             "https://www.riverbankcomputing.com/static/Docs/PyQt6/", 4),
+            ("Rust 程序设计语言", "https://kaisery.github.io/trpl-zh-cn/", 7),
+            ("SQLite 文档", "https://www.sqlite.org/docs.html", 13),
+        )),
+    )
+    for folder_name, items in groups:
+        folder = Bookmark(name=folder_name, date_added=stamp)
+        for site_name, url, days in items:
+            folder.add_child(_demo_site(site_name, url, days))
+        root.add_child(folder)
+    root.add_child(_demo_site("书签管理器 · GitHub",
+                              "https://github.com/nuniao/BookMarkManager", 0))
+    return root
+
+
+def _demo_small_tree(count: int, start: int = 0) -> Bookmark:
+    """其他书签源的演示树：一个“收藏夹”装 count 条公开站点。"""
+    root = make_root("书签栏", source="demo")
+    folder = Bookmark(name="收藏夹", date_added=int(time.time()) - 40 * 86_400)
+    for i in range(count):
+        name, url = _DEMO_POOL[(start + i) % len(_DEMO_POOL)]
+        folder.add_child(_demo_site(name, url, i * 3 % 20 + 1))
+    root.add_child(folder)
+    return root
+
+
 def _backup_kind_matches(kind: str, path: Path) -> bool:
     """备份文件与目标类型是否匹配。
 
@@ -434,7 +536,7 @@ class MainWindow(QMainWindow):
     check_progress = pyqtSignal(int, int)
     html_parsed = pyqtSignal(int, str, object, int, str)
 
-    def __init__(self, auto_scan: bool = True) -> None:
+    def __init__(self, auto_scan: bool = True, demo: bool = False) -> None:
         super().__init__()
         self.setWindowTitle("书签管理器")
         # 尺寸：默认高度要能完整容纳左栏（浏览器列表 + 导入卡片）与底部日志；
@@ -515,7 +617,9 @@ class MainWindow(QMainWindow):
         self._system_theme_timer.timeout.connect(self._poll_system_theme)
         self._system_theme_timer.start()
         self.append_log("info", f"书签管理器 v{APP_VERSION} 已启动")
-        if auto_scan:
+        if demo:
+            self.load_demo()          # 截图/文档演示：只用合成数据，绝不扫描真机
+        elif auto_scan:
             self.start_scan()
 
     def _center_on_screen(self) -> None:
@@ -879,10 +983,14 @@ class MainWindow(QMainWindow):
         return wrap
 
     def resizeEvent(self, event) -> None:  # noqa: N802
-        """窗口不够高时收起顶部统计卡，保证浏览器列表与导入区完整可见。"""
+        """窗口不够高时收起顶部统计卡，保证浏览器列表与导入区完整可见。
+
+        阈值取 900 而不是最小窗口高度 880：880 时统计卡还占着 60px，
+        浏览器列表会被压到最小高度以下、与下方按钮叠在一起。
+        """
         super().resizeEvent(event)
         if hasattr(self, "stat_row"):
-            self.stat_row.setVisible(self.height() >= 880)
+            self.stat_row.setVisible(self.height() >= 900)
 
     def _theme_icon(self) -> QIcon:
         """主题按钮图标：当前浅色显示"月亮"，当前暗色显示"太阳"。"""
@@ -1200,7 +1308,7 @@ class MainWindow(QMainWindow):
         hdr.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         hdr.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         hdr.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
-        self.tree.setColumnWidth(0, 250)
+        self.tree.setColumnWidth(0, 220)
         inner.addWidget(self.tree, 1)
         lay.addWidget(frame, 1)
         # 480 是标题栏“操作按钮 + 搜索框”一行不被压扁的下限；
@@ -1527,6 +1635,101 @@ class MainWindow(QMainWindow):
         if self.browser_list.count() and self.browser_list.currentRow() < 0:
             self.browser_list.setCurrentRow(0)
         self._refresh_combos()
+
+    # ==================================================================
+    # 演示数据（--demo：README / 文档截图用，全程不读取真实书签文件）
+    # ==================================================================
+    @staticmethod
+    def _demo_profile(sub: str) -> SimpleNamespace:
+        """伪造 Profile：只为了让列表副标题与路径显示得像真机，不带任何真实路径。"""
+        profile_dir = Path("C:/Users/Demo/AppData/Local") / sub / "User Data" / "Default"
+        return SimpleNamespace(
+            bookmark_file=profile_dir / "Bookmarks",
+            profile_dir=profile_dir, profile_name="Default",
+            sites=0, folders=0, encrypted=False, readable=True, error="")
+
+    def load_demo(self) -> None:
+        """把界面切换为一套合成数据。
+
+        与真实扫描完全隔离——不枚举注册表、不打开任何书签文件，
+        因此产出的截图里不可能出现用户的真实书签或路径。
+        """
+        chrome_tree = demo_tree()
+        # 伪造一次校验结果：让状态列有内容，但不发起任何网络请求
+        bad = {"https://kaisery.github.io/trpl-zh-cn/",
+               "https://www.sqlite.org/docs.html"}
+        for site in chrome_tree.iter_sites():
+            hit = site.url in bad
+            self._check_results[site.url] = validate.CheckResult(
+                url=site.url, status="bad" if hit else "ok",
+                detail="HTTP 404 · 服务器返回未找到" if hit else "HTTP 200 · 响应正常")
+
+        def make(name: str, color: str, source: str, kind: str, tree: Bookmark,
+                 profile, **kw) -> BrowserEntry:
+            return BrowserEntry(name=name, color=color, source=source, kind=kind,
+                                profile=profile, sites=tree.count_sites(),
+                                folders=tree.count_folders(), tree=tree, **kw)
+
+        chrome = make("Google Chrome", "#4285F4", "chrome", "chromium", chrome_tree,
+                      self._demo_profile("Google/Chrome"), location="系统盘")
+        edge = make("Microsoft Edge", "#0F9D58", "edge", "chromium", _demo_small_tree(12),
+                    self._demo_profile("Microsoft/Edge"), location="系统盘")
+        firefox = make("Mozilla Firefox", "#FF7139", "firefox", "firefox",
+                       _demo_small_tree(9, 4), self._demo_profile("Mozilla/Firefox"),
+                       location="系统盘")
+        # 加密内核的演示行：展示“只读不可解密”的提示形态
+        sogou = BrowserEntry(
+            name="搜狗高速浏览器", color="#FF6A00", source="sogou", kind="chromium",
+            profile=self._demo_profile("Sogou/SogouExplorer"),
+            encrypted=True, readable=False, location="系统盘",
+            error="QBCI01 私有格式，当前版本只读不写、无法解密")
+        # HTML 文件源：展示“已导入外部 HTML”的形态
+        html_file = BrowserEntry(
+            name="书签备份.html", color="#8B5CF6", source="html", kind="html",
+            html_path=Path("C:/Users/Demo/Desktop/书签备份.html"),
+            sites=8, folders=2, readable=True, version="HTML 文件",
+            location="桌面", tree=_demo_small_tree(8, 2))
+
+        self.entries = [chrome, edge, firefox, sogou, html_file]
+        self.current = chrome
+
+        # 日志：先清掉启动流水，再写一段“典型使用过程”
+        self._log_html = []
+        self.log_view.clear()
+        self.append_log("info", "演示模式：界面数据为合成示例，不读取任何真实书签文件")
+        self.append_log("info", "开始扫描：注册表 + 已知目录 + 全部盘符（含非系统盘）")
+        total = sum(e.sites for e in self.entries if e.readable)
+        self.append_log("success", f"扫描完成：5 个浏览器环境，5 个书签源，"
+                                   f"共 {total} 条书签、{sum(e.folders for e in self.entries if e.readable)} 个文件夹")
+        self._rebuild_browser_list()      # 选中第 0 行 → 走正常载入流程（日志里出现“已载入”）
+        self.append_log("info", "开始校验链接（并发 8）…")
+        self.append_log("success", "校验完成：正常 15 条、失效 2 条")
+        self.append_log("warn", "2 条链接失效，已归入「失效归档」，可按 TSV 导出清单")
+
+        self._refresh_combos()
+        self.set_stat("browsers", str(len({e.source for e in self.entries})))
+        self._refresh_stats()
+        self.set_stat("backups", "12")
+        self.set_status(f"已载入 {chrome.name}：{chrome.sites} 条书签", 0)
+
+        # 目标默认选 Edge（源与目标不同，“导入到目标浏览器”才是可用状态）
+        for i in range(self.dst_combo.count()):
+            if self.dst_combo.itemData(i) is edge:
+                self.dst_combo.setCurrentIndex(i)
+                break
+        # 选中树里第一条书签（深度优先，即“开发 / GitHub”），让右侧详情有内容
+        stack = [self.tree.topLevelItem(i)
+                 for i in reversed(range(self.tree.topLevelItemCount()))]
+        while stack:
+            item = stack.pop()
+            if item is None:
+                continue
+            node = self._tree_nodes.get(id(item))
+            if node is not None and not node.is_folder:
+                self.tree.setCurrentItem(item)
+                self.tree.scrollToTop()
+                break
+            stack.extend(item.child(i) for i in reversed(range(item.childCount())))
 
     def _rebuild_browser_list(self) -> None:
         current_key = self.current.key if self.current else None
@@ -3385,11 +3588,13 @@ def main() -> int:
     #   python main.py --theme=dark                   指定主题启动
     #   python main.py --selftest[=报告路径]           无界面功能自检（打包版验证用）
     #   python main.py --shot=预览.png [--size=WxH]   自截图后退出（自检用）
+    #   python main.py --demo --shot=图.png           用合成数据截图（README 用，不读真实书签）
     shot = ""
     size: tuple[int, int] | None = None
     theme = "light"
     auto_scan = True
     selftest = ""
+    demo = False
     for arg in sys.argv[1:]:
         if arg.startswith("--shot"):
             shot = arg.split("=", 1)[1] if "=" in arg else "preview.png"
@@ -3403,9 +3608,11 @@ def main() -> int:
             selftest = arg.split("=", 1)[1] if "=" in arg else "selftest.log"
         elif arg == "--no-scan":
             auto_scan = False
+        elif arg == "--demo":
+            demo = True
     argv = [a for a in sys.argv
             if not a.startswith(("--shot", "--size", "--theme", "--selftest"))
-            and a != "--no-scan"]
+            and a not in ("--no-scan", "--demo")]
 
     # 打包成窗口程序后没有控制台，把输出落到文件，便于排查
     if paths.is_frozen():
@@ -3431,26 +3638,31 @@ def main() -> int:
     app = QApplication(argv)
     # 单实例保护：两个实例同时编辑 / 写回同一个书签文件会互相覆盖。
     # 锁文件放在系统临时目录，避免在程序目录里留下文件。
+    # 截图模式是只读的，且常在已开着一个实例时运行，因此跳过锁。
     import tempfile
 
     from PyQt6.QtCore import QLockFile
 
-    lock = QLockFile(str(Path(tempfile.gettempdir()) / "书签管理器.lock"))
-    lock.setStaleLockTime(30_000)        # 进程异常退出后 30 秒可自动接管
-    if not lock.tryLock(100):
-        QMessageBox.information(None, "书签管理器",
-                                "书签管理器已经在运行。\n"
-                                "请在任务栏切换到已打开的窗口。")
-        return 0
+    lock = None
+    if not shot:
+        lock = QLockFile(str(Path(tempfile.gettempdir()) / "书签管理器.lock"))
+        lock.setStaleLockTime(30_000)    # 进程异常退出后 30 秒可自动接管
+        if not lock.tryLock(100):
+            QMessageBox.information(None, "书签管理器",
+                                    "书签管理器已经在运行。\n"
+                                    "请在任务栏切换到已打开的窗口。")
+            return 0
     app.setApplicationName("书签管理器")
     app.setApplicationDisplayName("书签管理器")
     app.setDesktopFileName("BookmarkManager")
+    if shot:
+        ensure_cjk_font(app)             # 离屏渲染前补齐中文字体，避免整屏方框
     app_icon = ICON.app_icon()
     if not app_icon.isNull():
         app.setWindowIcon(app_icon)          # 应用级图标：对话框与任务栏都取它
     TH.set_theme(theme)
     app.setStyleSheet(stylesheet())
-    win = MainWindow(auto_scan=auto_scan)
+    win = MainWindow(auto_scan=auto_scan, demo=demo)
     if size:
         win.resize(*size)
     win.show()

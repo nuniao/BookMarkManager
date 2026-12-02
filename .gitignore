@@ -13,6 +13,7 @@
 /backups/
 *.log
 /_selftest/
+_st*.txt
 _shot*.png
 _fix_*.png
 
